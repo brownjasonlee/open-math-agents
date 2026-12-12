@@ -6,21 +6,10 @@ import Mathlib
 Source: https://mathoverflow.net/questions/178250
 Credit: @brownjasonlee
 
-We use the counterclockwise contour with principal branches and endpoint
-limits at −1. The statement uses logarithmic contour coordinates. Put
-p = η + 3/2, R = log(t²), w = t²(√(1+1/u)−1), z = log w.
-After dividing by 2 exp(t²) exp((p−1)R), the integral is the integral
-of kernel p R dz from R−πi to R+πi. The sign of the Jacobian has
-reversed the endpoints. The lift may be straightened in Re z ≤ R
-since 2+exp(z−R) has positive real part there. See the change of
-variables in the submission. No saddle-point assumption is used.
-
-We also verify path independence for every C¹ lift in a box containing
-the transformed contour. Indeed v = exp(iθ)/(1+√(1+exp(iθ))) yields
-z = R+iθ−log(1+√(1+exp(iθ))). The denominator has modulus between
-1 and 3. The imaginary part of z has absolute value at most 2π.
-A quadratic reparametrization at each end removes the square-root
-endpoint singularities.
+The counterclockwise unit circle is cut at −1. Powers use principal
+branches. Set u = exp(−ix) and reverse integration bounds, which gives
+the factor i u in the integrand. Both endpoints independently approach
+the cut from inside the arc. No regularity at the singular point is assumed.
 
 We compute the coefficients by a fixed vertical segment and two
 decaying rays. The theorem proves convergence of each coefficient
@@ -52,18 +41,24 @@ def mode (p : ℂ) (j : ℕ) (z : ℂ) : ℂ :=
     ((j.factorial : ℂ)⁻¹ * iteratedDeriv j
       (fun x : ℝ => amp p (Complex.exp (-z/2)) (Complex.exp (z-z.re)*x)) 0)
 
-theorem main : ∀ η : ℂ, let p := η + 3/2
-    (∀ (R : ℝ) (γ v : ℝ → ℂ), γ 0 = R - π*I → γ 1 = R + π*I →
-      ContinuousOn v (Set.Icc 0 1) →
-      (∀ s ∈ Set.Icc (0:ℝ) 1, HasDerivAt γ (v s) s ∧
-        R-2 ≤ (γ s).re ∧ (γ s).re ≤ R ∧ |(γ s).im| ≤ 8) →
-      (∫ s in (0:ℝ)..1, v s * kernel p R (γ s)) = vertical (kernel p R) R) ∧
-    ∃ c : ℕ → ℂ,
-      (∀ j, Tendsto (hankel (mode p j)) atTop (𝓝 (c j))) ∧
-      (∀ N : ℕ, ∃ C : ℝ, 0 < C ∧ ∀ R : ℝ, 0 ≤ R →
-        ‖vertical (kernel p R) R -
-          ∑ j ∈ Finset.range (N+1), (Real.exp (-R) : ℂ)^j * c j‖ ≤
-            C * (Real.exp (-R))^(N+1)) := by
+/-- The source integrand including the angular differential. -/
+def circle (η : ℂ) (t x : ℝ) : ℂ :=
+  let u := Complex.exp (-(x:ℂ)*I)
+  let r := (1+u)^((1:ℂ)/2)
+  I * u * Complex.exp (r * (1/(t:ℂ) + (t:ℂ)^2 / (u ^ ((1:ℂ)/2)))) * u ^ η / r
+
+def arc (η : ℂ) (t : ℝ) (ab : ℝ × ℝ) :=
+  ∫ x in ab.1..ab.2, circle η t x
+
+def endpointsFilter : Filter (ℝ × ℝ) := 𝓝[>] (-π) ×ˢ 𝓝[<] π
+
+theorem main : ∀ η : ℂ, ∃ J : ℝ → ℂ, ∃ c : ℕ → ℂ,
+    (∀ t > 0, Tendsto (arc η t) endpointsFilter (𝓝 (J t))) ∧
+    (∀ j, Tendsto (hankel (mode (η+3/2) j)) atTop (𝓝 (c j))) ∧
+    (∀ N : ℕ, ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 1 ≤ t →
+      ‖J t / (2 * Complex.exp ((t:ℂ)^2) * (t:ℂ)^(2*η+1)) -
+        ∑ j ∈ Finset.range (N+1), ((t:ℂ)^2)⁻¹ ^ j * c j‖ ≤
+        C * ((t^2)⁻¹)^(N+1)) := by
   sorry
 
 end OMA.S_mo_178250

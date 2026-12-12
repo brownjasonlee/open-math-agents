@@ -428,32 +428,13 @@ lemma pathFTC (p : ℂ) (R : ℝ) (γ v : ℝ → ℂ) (a b : ℝ) (hab : a ≤ 
   obtain ⟨hd,hl,hr,him⟩ := hg s hs
   exact (((hf _ hl hr him).hasFDerivAt.restrictScalars ℝ).comp_hasDerivAt s hd)
 
-lemma straighten (p : ℂ) (R : ℝ) (γ v : ℝ → ℂ) (h0 : γ 0 = R - Real.pi*I)
-    (h1 : γ 1 = R + Real.pi*I) (hv : ContinuousOn v (Icc 0 1))
-    (hg : ∀ s ∈ Icc (0:ℝ) 1, HasDerivAt γ (v s) s ∧
-      R-2 ≤ (γ s).re ∧ (γ s).re ≤ R ∧ |(γ s).im| ≤ 8) :
-    (∫ s in (0:ℝ)..1, v s * kernel p R (γ s)) = vertical (kernel p R) R := by
-  obtain ⟨F,hf⟩ := prim p R
-  have ht := pathFTC p R (fun y : ℝ => R+y*I) (fun _ => I) (-Real.pi) Real.pi
-    (by linarith [Real.pi_pos]) continuousOn_const (by
-      intro s hs
-      constructor
-      · have e := (((hasDerivAt_id' (s:ℂ)).mul_const I).const_add (R:ℂ)).comp_ofReal
-        simpa using e
-      · simp only [add_re,ofReal_re,mul_re,I_re,mul_zero,ofReal_im,sub_zero,add_zero,
-          add_im,mul_im,I_im,mul_one,zero_add]
-        exact ⟨by linarith,le_rfl,(abs_le.mpr hs).trans (by linarith [Real.pi_lt_four])⟩) F hf
-  rw [intervalIntegral.integral_const_mul,ofReal_neg,neg_mul,← sub_eq_add_neg] at ht
-  rw [pathFTC p R γ v 0 1 zero_le_one hv hg F hf,h0,h1]
-  exact ht.symm
-
-end Hankel
-open Hankel
-
-theorem OMA.solution : type_of% @OMA.S_mo_178250.main := by
-  intro η
-  let p := η + 3/2
-  refine ⟨straighten p, ?_⟩
+lemma verticalSeries (p : ℂ) :
+    ∃ c : ℕ → ℂ,
+      (∀ j, Tendsto (hankel (mode p j)) atTop (𝓝 (c j))) ∧
+      (∀ N : ℕ, ∃ C : ℝ, 0 < C ∧ ∀ R : ℝ, 0 ≤ R →
+        ‖vertical (kernel p R) R -
+          ∑ j ∈ Finset.range (N+1), (Real.exp (-R) : ℂ)^j * c j‖ ≤
+            C * (Real.exp (-R))^(N+1)) := by
   choose c hc using coeff p
   refine ⟨c,hc,fun n => ?_⟩
   obtain ⟨C,hC,hc'⟩ := trunc p hc n
@@ -464,4 +445,296 @@ theorem OMA.solution : type_of% @OMA.S_mo_178250.main := by
   rw [combine p n hr] at h
   rw [add_mul, mul_assoc]
   exact (norm_sub_le_norm_sub_add_norm_sub _ _ _).trans (add_le_add h (hc' R hr))
+
+
+end Hankel
+open Complex Filter Topology Set MeasureTheory Hankel OMA.S_mo_178250
+open scoped Real ComplexConjugate
+namespace OriginalArc
+
+def U (x : ℝ) := exp (-(x:ℂ)*I)
+def S (x : ℝ) := (1 + exp ((x:ℂ)*I)) ^ ((1:ℂ)/2)
+def W (x : ℝ) := 1 + S x
+def Z (R x : ℝ) := (R:ℂ) + x*I - log (W x)
+def speed (x : ℝ) := I * W x / (2 * S x)
+
+lemma sq (x : ℝ) : S x ^ 2 = 1 + exp ((x:ℂ)*I) := by
+  rw [S, ← Complex.cpow_ofNat_mul _ 2, show (2:ℂ) * (1/2) = 1 by norm_num, cpow_one]
+
+lemma argPos {x : ℝ} (h : x ∈ Ioo (-π) π) : 0 < (1 + exp ((x:ℂ)*I)).re := by
+  rw [add_re, one_re, Complex.exp_ofReal_mul_I_re]
+  have hc := Real.cos_pos_of_mem_Ioo (x := x/2) ⟨by linarith [h.1], by linarith [h.2]⟩
+  have hh := Real.cos_two_mul (x/2)
+  rw [show 2 * (x/2) = x by ring] at hh
+  nlinarith
+
+lemma snz {x : ℝ} (h : x ∈ Ioo (-π) π) : S x ≠ 0 := by
+  intro e
+  have h0 := argPos h
+  rw [← sq, e] at h0
+  simp at h0
+
+lemma wp (x : ℝ) : 1 ≤ (W x).re := by
+  rw [W, add_re, one_re]
+  apply le_add_of_nonneg_right
+  unfold S
+  generalize 1 + exp ((x : ℂ)*I) = z
+  by_cases hz : z = 0
+  · simp [hz]
+  rw [cpow_def_of_ne_zero hz, ← mul_div_assoc, mul_one, Complex.exp_re,
+    Complex.div_ofNat_im, Complex.log_im]
+  exact mul_nonneg (Real.exp_pos _).le (Real.cos_nonneg_of_neg_pi_div_two_le_of_le
+    (by linarith [Complex.neg_pi_lt_arg z]) (by linarith [Complex.arg_le_pi z]))
+
+lemma wn (x : ℝ) : W x ≠ 0 := by
+  intro h
+  have hh := wp x
+  norm_num [h] at hh
+
+lemma ws (x : ℝ) : W x ∈ Complex.slitPlane :=
+  mem_slitPlane_iff.mpr (Or.inl (by linarith [wp x]))
+
+lemma box (R : ℝ) {x : ℝ} (hx : x ∈ Icc (-π) π) :
+    R-2 ≤ (Z R x).re ∧ (Z R x).re ≤ R ∧ |(Z R x).im| ≤ 8 := by
+  have hs := norm_add_le (1:ℂ) (exp ((x:ℂ)*I))
+  rw [← sq, norm_pow, norm_one, Complex.norm_exp_ofReal_mul_I] at hs
+  have hw : ‖W x‖ ≤ 3 := by
+    have ht := norm_add_le (1:ℂ) (S x)
+    rw [norm_one] at ht
+    unfold W
+    nlinarith
+  have hl := (wp x).trans (Complex.re_le_norm _)
+  simp only [Z, sub_re, sub_im, add_re, add_im, ofReal_re, ofReal_im, mul_I_re,
+    mul_I_im, neg_zero, add_zero, zero_add, log_re, log_im]
+  exact ⟨by linarith [Real.log_le_sub_one_of_pos (by linarith : 0 < ‖W x‖)],
+    by linarith [Real.log_nonneg hl],
+    abs_le.mpr ⟨by linarith [hx.1, arg_le_pi (W x),Real.pi_lt_four],
+      by linarith [hx.2,neg_pi_lt_arg (W x),Real.pi_lt_four]⟩⟩
+
+lemma zder {x : ℝ} (R : ℝ) (hx : x ∈ Ioo (-π) π) :
+    HasDerivAt (Z R) (speed x) x := by
+  have hd := (hasDerivAt_id' (x:ℂ)).mul_const I
+  have he := hd.cexp.const_add 1
+  have sl : 1 + exp ((x:ℂ)*I) ∈ slitPlane :=
+    mem_slitPlane_iff.mpr (.inl (argPos hx))
+  have hs := he.cpow_const (c := (1:ℂ)/2) sl
+  have hn : 1 + exp ((x:ℂ)*I) ≠ 0 := by rw [← sq]; exact pow_ne_zero _ (snz hx)
+  rw [cpow_sub _ _ hn, cpow_one] at hs
+  have hg := ((hd.const_add (R:ℂ)).sub ((hs.const_add 1).clog (ws x))).comp_ofReal
+  change HasDerivAt (Z R) (1*I - 1/2 * (S x / (1 + exp ((x:ℂ)*I))) *
+    (exp ((x:ℂ)*I)*(1*I)) / W x) x at hg
+  convert hg using 1
+  unfold speed
+  have hh := snz hx
+  have hw := wn x
+  rw [← sq]
+  field_simp
+  unfold W
+  linear_combination (norm := ring_nf) -(sq x)
+
+
+lemma sc : Continuous S := by
+  apply continuous_iff_continuousAt.mpr
+  intro x
+  have h : 0 ≤ (1 + exp ((x:ℂ)*I)).re := by
+    rw [add_re, one_re, Complex.exp_ofReal_mul_I_re]
+    linarith [Real.neg_one_le_cos x]
+  exact (Complex.continuousAt_cpow_const_of_re_pos (Or.inl h)
+    (by norm_num : 0 < ((1:ℂ)/2).re)).comp (f := fun x : ℝ => 1 + exp ((x:ℂ)*I))
+      (by fun_prop)
+
+lemma zc (R : ℝ) : Continuous (Z R) := by
+  have hc : Continuous W := continuous_const.add sc
+  apply continuous_iff_continuousAt.mpr
+  intro x
+  exact ContinuousAt.sub (by fun_prop : ContinuousAt (fun y : ℝ => (R:ℂ)+y*I) x)
+    (hc.continuousAt.clog (ws x))
+
+lemma endpoints (R : ℝ) :
+    Z R (-π) = (R:ℂ)-π*I ∧ Z R π = (R:ℂ)+π*I := by
+  simp [Z, W, S, Complex.exp_pi_mul_I, neg_mul, exp_neg, sub_eq_add_neg]
+
+lemma rootU {x : ℝ} (hx : x ∈ Ioo (-π) π) (η : ℂ) :
+    U x ^ η = exp (-(x:ℂ)*I * η) := by
+  rw [U, cpow_def_of_ne_zero (exp_ne_zero _), log_exp]
+  · simp only [mul_I_im, neg_re, ofReal_re]; linarith [hx.2]
+  · simp only [mul_I_im, neg_re, ofReal_re]; linarith [hx.1]
+
+lemma branch {x : ℝ} (hx : x ∈ Ioo (-π) π) :
+    (1 + U x) ^ ((1:ℂ)/2) = S x * exp (-(x:ℂ)*I/2) := by
+  have hn : (1 + U x).arg ≠ π := by
+    intro h
+    have ht := (Complex.arg_eq_pi_iff.mp h).1
+    rw [U, add_re, one_re, ← ofReal_neg, exp_ofReal_mul_I_re, Real.cos_neg] at ht
+    have hp := argPos hx
+    rw [add_re, one_re, Complex.exp_ofReal_mul_I_re] at hp
+    linarith
+  have hc := Complex.cpow_conj (1+U x) ((1:ℂ)/2) hn
+  simp [U, ← Complex.exp_conj, map_ofNat] at hc
+  have hcc : (1+U x) ^ ((1:ℂ)/2) = conj (S x) := by
+    simpa [S,U, ← Complex.exp_conj] using hc
+  rw [hcc]
+  apply mul_left_cancel₀ (snz hx)
+  rw [Complex.mul_conj, ← mul_assoc, ← pow_two, sq, Complex.normSq_eq_norm_sq]
+  have ha : (1 + exp ((x:ℂ)*I)) * exp (-(x:ℂ)*I/2) = ((2 * Real.cos (x/2) : ℝ) : ℂ) := by
+    rw [add_mul, one_mul, ← exp_add, ofReal_mul, ofReal_ofNat, ofReal_cos, Complex.cos]
+    rw [ofReal_div, ofReal_ofNat]
+    ring_nf
+  have ht := congrArg norm ha
+  rw [norm_mul, ← sq, norm_pow, norm_exp, norm_real, Real.norm_eq_abs,
+    abs_of_pos (mul_pos (by norm_num)
+      (Real.cos_pos_of_mem_Ioo ⟨by linarith [hx.1], by linarith [hx.2]⟩))] at ht
+  simp at ht
+  rw [ha,ht]
+
+
+/-- Counterclockwise unit circle after reversing the integration bounds
+to use u = exp(-i x). The reversal makes the differential +i u dx. -/
+def angular (η : ℂ) (R x : ℝ) : ℂ :=
+  let t : ℂ := exp ((R:ℂ)/2)
+  let r := (1+U x)^((1:ℂ)/2)
+  I * U x * exp (r * (1/t + t^2 / (U x ^ ((1:ℂ)/2)))) * U x ^ η / r
+
+def scale (p : ℂ) (R : ℝ) : ℂ := 2 * exp (exp (R:ℂ) + (p-1)*R)
+
+lemma exZ (R x : ℝ) : exp (Z R x - R) = S x - 1 := by
+  rw [Z, show (R:ℂ) + x*I - log (W x) - R = x*I - log (W x) by ring,
+    exp_sub, exp_log (wn x), div_eq_iff (wn x)]
+  unfold W
+  linear_combination (norm := ring_nf) -(sq x)
+
+lemma algebra (A X L s η : ℂ) (hs : s ≠ 0) :
+    I * exp (-X) * exp (s * exp (-X/2) * (1/exp (A/2) + exp (A/2)^2 / exp (-X/2))) *
+        exp (-X*η) / (s * exp (-X/2)) =
+    2 * exp (exp A + (η+3/2-1)*A) *
+      (I * exp L / (2*s) *
+      (exp (exp A * (s-1) + (1-(η+3/2))*(A+X-L)) *
+      exp (-(η+3/2)*L + exp (-(A+X-L)/2)*s*exp (-L/2)))) := by
+  have h1 : exp (A/2)^2 = exp A := by rw [pow_two, ← exp_add]; ring_nf
+  have h2 : s * exp (-X/2) * (1/exp (A/2) + exp A / exp (-X/2)) =
+      s * exp ((-X-A)/2) + s * exp A := by
+    rw [mul_add, mul_one_div, mul_div_assoc, ← exp_sub,
+      show -X/2 - A/2 = (-X-A)/2 by ring]
+    field_simp
+  have h3 : exp (-(A+X-L)/2)*s*exp (-L/2) = s * exp ((-X-A)/2) := by
+    rw [mul_comm _ s, mul_assoc, ← exp_add]
+    ring_nf
+  rw [h1,h2,h3]
+  field_simp
+  simp only [mul_assoc]
+  ring_nf
+  simp only [← exp_add]
+  ring_nf
+
+lemma pullback (η : ℂ) (R : ℝ) {x : ℝ} (hx : x ∈ Ioo (-π) π) :
+    angular η R x = scale (η+3/2) R * (speed x * kernel (η+3/2) R (Z R x)) := by
+  have he : exp (Z R x) = exp (R:ℂ) * (S x - 1) := by
+    rw [← exZ R x, ← exp_add, add_sub_cancel]
+  unfold angular
+  dsimp only
+  rw [branch hx, rootU hx, rootU hx, U, neg_mul, mul_one_div]
+  unfold scale speed kernel weight amp
+  rw [he, exZ, show 2+(S x-1) = W x by unfold W; ring, add_sub_cancel]
+  have h := algebra R ((x:ℂ)*I) (log (W x)) (S x) η (snz hx)
+  rw [exp_log (wn x)] at h
+  exact h
+
+def partialArc (η : ℂ) (R : ℝ) (ab : ℝ × ℝ) :=
+  ∫ x in ab.1..ab.2, angular η R x
+
+def ends : Filter (ℝ × ℝ) := 𝓝[>] (-π) ×ˢ 𝓝[<] π
+
+lemma finiteArc (η : ℂ) (R : ℝ) (F : ℂ → ℂ)
+    (hf : ∀ z : ℂ, R-2 ≤ z.re → z.re ≤ R → |z.im| ≤ 8 →
+      HasDerivAt F (kernel (η+3/2) R z) z)
+    {a b : ℝ} (ha : -π < a) (hb : b < π) (hab : a ≤ b) :
+    partialArc η R (a,b) =
+    scale (η+3/2) R * (F (Z R b) - F (Z R a)) := by
+  have hin : ∀ x ∈ Icc a b, x ∈ Ioo (-π) π :=
+    fun _ h => ⟨ha.trans_le h.1, h.2.trans_lt hb⟩
+  have hv : ContinuousOn speed (Icc a b) := by
+    have hc : Continuous W := continuous_const.add sc
+    have := sc
+    unfold speed
+    apply ContinuousOn.div (by fun_prop) (by fun_prop)
+    exact fun x hx => mul_ne_zero (by norm_num) (snz (hin x hx))
+  have ht := pathFTC (η+3/2) R (Z R) speed a b hab hv
+    (fun x hx => ⟨zder R (hin x hx),box R (Ioo_subset_Icc_self (hin x hx))⟩) F hf
+  rw [← ht, ← intervalIntegral.integral_const_mul]
+  apply intervalIntegral.integral_congr
+  rw [uIcc_of_le hab]
+  exact fun x hx => pullback η R (hin x hx)
+
+lemma improper (η : ℂ) (R : ℝ) :
+    Tendsto (partialArc η R) ends
+      (𝓝 (scale (η+3/2) R * vertical (kernel (η+3/2) R) R)) := by
+  obtain ⟨F,hf⟩ := prim (η+3/2) R
+  have ht := pathFTC (η+3/2) R (fun y : ℝ => R+y*I) (fun _ => I) (-π) π
+    (by linarith [Real.pi_pos]) continuousOn_const (by
+      intro s hs
+      constructor
+      · have e := (((hasDerivAt_id' (s:ℂ)).mul_const I).const_add (R:ℂ)).comp_ofReal
+        simpa using e
+      · simp only [add_re,ofReal_re,mul_re,I_re,mul_zero,ofReal_im,sub_zero,add_zero,
+          add_im,mul_im,I_im,mul_one,zero_add]
+        exact ⟨by linarith,le_rfl,(abs_le.mpr hs).trans (by linarith [Real.pi_lt_four])⟩) F hf
+  rw [intervalIntegral.integral_const_mul,ofReal_neg,neg_mul,← sub_eq_add_neg] at ht
+  have p1 : Tendsto Prod.fst ends (𝓝[>] (-π)) := tendsto_fst
+  have p2 : Tendsto Prod.snd ends (𝓝[<] π) := tendsto_snd
+  have hc : ∀ x ∈ Icc (-π) π, ContinuousAt (F ∘ Z R) x := by
+    intro x hx
+    obtain ⟨hl,hr,hi⟩ := box R hx
+    exact (hf _ hl hr hi).continuousAt.comp (zc R).continuousAt
+  have hleft := (hc _ (left_mem_Icc.mpr (by linarith [Real.pi_pos]))).tendsto.comp
+    (p1.mono_right nhdsWithin_le_nhds)
+  have hright := (hc _ (right_mem_Icc.mpr (by linarith [Real.pi_pos]))).tendsto.comp
+    (p2.mono_right nhdsWithin_le_nhds)
+  unfold vertical
+  rw [ht, ← (endpoints R).1, ← (endpoints R).2]
+  apply (tendsto_const_nhds.mul (hright.sub hleft)).congr'
+  filter_upwards [p1.eventually self_mem_nhdsWithin, p2.eventually self_mem_nhdsWithin,
+    (p1.mono_right nhdsWithin_le_nhds).eventually (gt_mem_nhds (show -π < 0 by linarith [Real.pi_pos])),
+    (p2.mono_right nhdsWithin_le_nhds).eventually (lt_mem_nhds Real.pi_pos)] with ab ha hb ha0 hb0
+  exact (finiteArc η R F hf ha hb (le_trans (le_of_lt ha0) (le_of_lt hb0))).symm
+
+def param (t : ℝ) := 2 * Real.log t
+
+lemma time {t : ℝ} (ht : 0 < t) : exp ((param t : ℂ) / 2) = t := by
+  rw [param, ofReal_mul, ofReal_ofNat, show (2:ℂ) * Real.log t / 2 = Real.log t by ring,
+    ← ofReal_exp, Real.exp_log ht]
+
+lemma squareTime {t : ℝ} (ht : 0 < t) : Real.exp (param t) = t^2 := by
+  rw [param, two_mul, Real.exp_add, Real.exp_log ht, pow_two]
+
+lemma prefactor (η : ℂ) {t : ℝ} (ht : 0 < t) :
+    scale (η+3/2) (param t) = 2 * exp ((t:ℂ)^2) * (t:ℂ)^(2*η+1) := by
+  rw [scale, exp_add, ← ofReal_exp, squareTime ht, ofReal_pow,
+    cpow_def_of_ne_zero (ofReal_ne_zero.mpr ht.ne'), ← ofReal_log ht.le,
+    param, ofReal_mul, ofReal_ofNat, mul_assoc]
+  ring_nf
+
+end OriginalArc
+open OriginalArc
+
+theorem OMA.solution : type_of% @OMA.S_mo_178250.main := by
+  intro η
+  let p := η + 3/2
+  obtain ⟨c,hc,hb⟩ := verticalSeries p
+  refine ⟨fun t => scale p (param t) * vertical (kernel p (param t)) (param t),
+    c, ?_, hc, ?_⟩
+  · intro t ht
+    have he : arc η t = partialArc η (param t) := by
+      unfold arc partialArc angular circle U
+      rw [time ht]
+    rw [he]
+    exact improper η (param t)
+  · intro n
+    obtain ⟨C,hc',he⟩ := hb n
+    refine ⟨C,hc',fun t ht => ?_⟩
+    have hpos : 0 < t := by linarith
+    have h := he (param t) (mul_nonneg (by norm_num) (Real.log_nonneg ht))
+    rw [Real.exp_neg, squareTime hpos, ofReal_inv, ofReal_pow] at h
+    have hn : scale p (param t) ≠ 0 := mul_ne_zero (by norm_num) (exp_ne_zero _)
+    rw [← prefactor η hpos, mul_div_cancel_left₀ _ hn]
+    exact h
 
