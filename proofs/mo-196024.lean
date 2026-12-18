@@ -1,52 +1,53 @@
 import OMAStatements.S_mo_196024
-import Mathlib
-
-open MvPolynomial Finset OMA.S_mo_196024 ComplexConjugate
-
-noncomputable def E (c : ℂ) (r : ℝ) : MvPolynomial (Fin 2) ℂ :=
-  (X 0 - C c) * (X 1 - C (conj c)) - C ((r : ℂ) ^ 2)
+-- Source: https://github.com/lefttosolve2/open-math-agents/blob/68aaf0ae7bd4d587db7f52aa85c8c7df704dda35/proofs/mo-196024.lean (via LTS Wiki)
+-- Adapted from jacksundaynature's shorter proof. First proof by harryxo in PR #110996.
+-- In particular the span argument and the collinear obstruction are retained.
+open Finset OMA.S_mo_196024 ComplexConjugate
 
 def F (k : ℕ) (z : ℂ) : Fin (k + 1) × Fin (k + 1) → ℂ := fun ij => z ^ ij.1.val * conj z ^ ij.2.val
 
-noncomputable def L {k : ℕ} (p : MvPolynomial (Fin 2) ℂ) (hp : ∀ i, p.degreeOf i ≤ k) :
-    (Fin (k + 1) × Fin (k + 1) → ℂ) →ₗ[ℂ] ℂ :=
-  ∑ m : p.support, p.coeff m.val • LinearMap.proj
-    (⟨m.val 0, Nat.lt_succ_of_le ((monomial_le_degreeOf 0 m.2).trans (hp 0))⟩,
-     ⟨m.val 1, Nat.lt_succ_of_le ((monomial_le_degreeOf 1 m.2).trans (hp 1))⟩)
+-- Multiplication by one circle equation only shifts the two exponents by zero or one.
+theorem row {k : ℕ} (c : Fin k → ℂ) (r : Fin k → ℝ) (s : Finset (Fin k)) :
+    ∀ i j : ℕ, i + #s ≤ k → j + #s ≤ k →
+    ∃ L : (Fin (k + 1) × Fin (k + 1) → ℂ) →ₗ[ℂ] ℂ, ∀ z, L (F k z) =
+      z ^ i * conj z ^ j * ∏ a ∈ s, ((z - c a) * conj (z - c a) - (r a : ℂ)^2) := by
+  induction s using Finset.induction_on with
+  | empty =>
+    intro i j hi hj
+    simp at hi hj
+    exact ⟨LinearMap.proj (⟨i, by omega⟩, ⟨j, by omega⟩), fun z => by simp [F]⟩
+  | @insert a s ha ih =>
+    intro i j h g
+    rw [card_insert_of_notMem ha] at h g
+    obtain ⟨A, hA⟩ := ih i j (by omega) (by omega)
+    obtain ⟨B, hB⟩ := ih (i+1) j (by omega) (by omega)
+    obtain ⟨C, hC⟩ := ih i (j+1) (by omega) (by omega)
+    obtain ⟨D, hD⟩ := ih (i+1) (j+1) (by omega) (by omega)
+    refine ⟨D - conj (c a) • B - c a • C + (c a * conj (c a) - (r a : ℂ)^2) • A, fun z => ?_⟩
+    simp only [LinearMap.add_apply, LinearMap.sub_apply, LinearMap.smul_apply, smul_eq_mul,
+      hA, hB, hC, hD, prod_insert ha, map_sub, pow_succ]
+    ring
 
-theorem hL {k : ℕ} (p : MvPolynomial (Fin 2) ℂ) (hp : ∀ i, p.degreeOf i ≤ k) (z : ℂ) :
-    L p hp (F k z) = eval ![z, conj z] p := by
-  conv_rhs => rw [p.as_sum]
-  rw [eval_sum, ← sum_attach p.support]
-  simp [L, F, univ_eq_attach, eval_monomial, Finsupp.prod_fintype _ _ (fun _ => pow_zero _)]
-
-theorem two {x y : ℂ} : ∃ c : ℂ, ∃ r : ℝ, 0 < r ∧ Complex.normSq (x - c) = r ^ 2 ∧
-    Complex.normSq (y - c) = r ^ 2 := by
-  by_cases h : x = y
-  · exact ⟨x - 1, 1, by simp [h]⟩
-  refine ⟨(x + y) / 2, ‖x - (x + y) / 2‖, norm_pos_iff.2 fun e => h (by linear_combination 2 * e),
-    Complex.normSq_eq_norm_sq _, ?_⟩
-  rw [show y - (x + y) / 2 = -(x - (x + y) / 2) by ring, Complex.normSq_neg, Complex.normSq_eq_norm_sq]
-
-theorem sc (k : ℕ) : ∀ s : Finset ℂ, #s ≤ 2 * k → Covered k s := by
+-- For the lower bound it suffices to pair up an even number of points.
+theorem sc (k : ℕ) : ∀ s : Finset ℂ, #s = 2 * k → Covered k s := by
   induction k with
-  | zero => intro s hs; rw [card_eq_zero.1 (show #s = 0 by omega)]; exact ⟨0, 0, nofun, by simp⟩
+  | zero => intro s h; simp at h; subst s; exact ⟨0, 0, nofun, by simp⟩
   | succ k ih =>
-    intro s hs
-    obtain ⟨t, hts, ht⟩ := exists_subset_card_eq (show min 2 #s ≤ #s by omega)
-    obtain ⟨c, r, h0, hc⟩ := ih (s \ t) (by rw [card_sdiff_of_subset hts]; omega)
-    obtain ⟨x, y, hxy⟩ : ∃ x y, t ⊆ {x, y} := by
-      rcases Nat.lt_or_ge #t 2 with h | h
-      · obtain ⟨x, hx⟩ := card_le_one_iff_subset_singleton.1 (by omega : #t ≤ 1); exact ⟨x, x, by simpa using hx⟩
-      · obtain ⟨x, y, -, rfl⟩ := card_eq_two.1 (by omega : #t = 2); exact ⟨x, y, subset_rfl⟩
-    obtain ⟨c', r', h0', hx, hy⟩ := two (x := x) (y := y)
-    refine ⟨Fin.cons c' c, Fin.cons r' r, Fin.cases (by simpa) (by simpa), fun z hz => ?_⟩
-    by_cases hzt : z ∈ t
-    · rcases mem_insert.1 (hxy hzt) with rfl | h
-      · exact ⟨0, by simpa⟩
-      · rw [mem_singleton.1 h]; exact ⟨0, by simpa⟩
-    · obtain ⟨i, hi⟩ := hc z (mem_sdiff.2 ⟨hz, hzt⟩)
-      exact ⟨i.succ, by simpa⟩
+    intro s h
+    obtain ⟨t, ht, he⟩ := exists_subset_card_eq (show 2 ≤ #s by omega)
+    obtain ⟨c, r, hr, H⟩ := ih (s \ t) (by rw [card_sdiff_of_subset ht]; omega)
+    obtain ⟨x, y, hxy, rfl⟩ := card_eq_two.mp he
+    let a := (x + y) / 2
+    have hp : 0 < ‖x-a‖ := norm_pos_iff.mpr fun e => hxy (by dsimp [a] at e; linear_combination 2 * e)
+    refine ⟨Fin.cons a c, Fin.cons ‖x-a‖ r, Fin.cases (by simpa using hp) (by simpa), fun z hz => ?_⟩
+    by_cases e : z ∈ ({x,y} : Finset ℂ)
+    · refine ⟨0, ?_⟩
+      simp only [Fin.cons_zero, ← Complex.normSq_eq_norm_sq]
+      rcases mem_insert.mp e with rfl | h'
+      · rfl
+      rw [mem_singleton.mp h', show y-a = -(x-a) by dsimp [a]; ring, Complex.normSq_neg]
+    obtain ⟨i, hi⟩ := H z (mem_sdiff.mpr ⟨hz,e⟩)
+    exact ⟨i.succ, by simpa⟩
 
 theorem OMA.solution : type_of% @OMA.S_mo_196024.main := by
   intro k hk
@@ -59,28 +60,24 @@ theorem OMA.solution : type_of% @OMA.S_mo_196024.main := by
       ((card_le_card_of_injOn (F k) (fun z hz => (mem_filter.1 hz).2) fun z _ w _ => hF z w).trans
         (hcard ▸ (Submodule.finrank_le _).trans (by simp [pow_two]))) hs
     obtain ⟨c, r, h0, hc⟩ := hcov u hus hu
-    have hp (j : Fin 2) : (∏ i, E (c i) (r i)).degreeOf j ≤ k := by
-      refine (degreeOf_prod_le _ _ _).trans ((sum_le_sum fun i _ => ?_).trans (by simp : ∑ _i : Fin k, 1 ≤ k))
-      have hf (l : Fin 2) (a : ℂ) : (X l - C a).degreeOf j ≤ if j = l then 1 else 0 := by
-        simpa [degreeOf_X] using degreeOf_sub_le j (X l : MvPolynomial (Fin 2) ℂ) (C a)
-      unfold E
-      refine (degreeOf_sub_le _ _ _).trans ?_
-      rw [degreeOf_C, max_eq_left (Nat.zero_le _)]
-      refine (degreeOf_mul_le _ _ _).trans ((Nat.add_le_add (hf 0 _) (hf 1 _)).trans ?_)
-      fin_cases j <;> decide
-    have hz (z : ℂ) : eval ![z, conj z] (∏ i, E (c i) (r i)) = 0 ↔
-        ∃ i, Complex.normSq (z - c i) = r i ^ 2 := by
-      simp [E, prod_eq_zero_iff, sub_eq_zero]
-      simp_rw [← map_sub, Complex.mul_conj, ← Complex.ofReal_pow, Complex.ofReal_inj]
-    have hker : Submodule.span ℂ (b : Set _) ≤ LinearMap.ker (L _ hp) := Submodule.span_le.2 fun v hv => by
+    obtain ⟨L, hL⟩ := row c r univ 0 0 (by simp) (by simp)
+    have hz (z : ℂ) : L (F k z) = 0 ↔ ∃ i, Complex.normSq (z - c i) = r i ^ 2 := by
+      rw [hL]
+      simp only [pow_zero, one_mul, prod_eq_zero_iff, mem_univ, true_and, sub_eq_zero,
+        Complex.mul_conj, ← Complex.ofReal_pow, Complex.ofReal_inj]
+    have hker : Submodule.span ℂ (b : Set _) ≤ LinearMap.ker L := Submodule.span_le.2 fun v hv => by
       obtain ⟨z, hz', rfl⟩ := mem_image.1 (hb hv)
-      exact (hL _ hp z).trans ((hz z).2 (hc z (htu (mem_filter.2 ⟨hz', hv⟩))))
-    exact ⟨c, r, h0, fun z hz' => (hz z).1 ((hL _ hp z).symm.trans
-      (hker (hspan ▸ Submodule.subset_span (mem_image_of_mem _ hz'))))⟩
+      exact (hz z).2 (hc z (htu (mem_filter.2 ⟨hz', hv⟩)))
+    exact ⟨c, r, h0, fun z hz' => (hz z).1
+      (hker (hspan ▸ Submodule.subset_span (mem_image_of_mem _ hz')))⟩
   by_contra! hn
   obtain ⟨c, r, -, hc⟩ := h ((range (2 * k + 1)).image (Nat.cast : ℕ → ℂ))
     (by rw [card_image_of_injective _ Nat.cast_injective, card_range]; omega)
-    fun t _ ht => sc k t (by omega)
+    fun t ts ht => by
+      obtain ⟨u, htu, _, hu⟩ := exists_subsuperset_card_eq ts (show #t ≤ 2*k by omega)
+        (by rw [card_image_of_injective _ Nat.cast_injective, card_range]; omega)
+      obtain ⟨c, r, hr, H⟩ := sc k u hu
+      exact ⟨c, r, hr, fun z hz => H z (htu hz)⟩
   choose i hi using fun m (hm : m ∈ range (2 * k + 1)) => hc m (mem_image_of_mem _ hm)
   have := card_le_card_of_injOn (s := (range (2 * k + 1)).attach) (t := univ)
     (fun m => (i m.1 m.2, decide ((c (i m.1 m.2)).re ≤ m.1))) (by simp) fun m _ m' _ e => by
