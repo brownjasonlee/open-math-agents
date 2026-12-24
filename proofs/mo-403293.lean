@@ -1,181 +1,159 @@
 import OMAStatements.S_mo_403293
+/- The two one-dimensional minimum arguments and the rectangular barrier
+   are adapted from our proof for MO-401641, PR #264294. Here the sign of
+   the angular drift gives a bound independent of γ. The present proof
+   of https://mathoverflow.net/questions/403293 covers ε = 0 as well.
+   By allowing a one-sided minimum at r = b, we can use a linear radial
+   term and avoid estimates on the solution near the singular centre. -/
+open Filter Topology Set
+namespace OMA.Dirichlet403293
 
-open OMA.S_mo_403293
-open Set Real Filter
-open scoped Topology
+/-- A negative derivative of the first derivative contradicts a local minimum. -/
+theorem secondAtMin {f g : ℝ → ℝ} {x b : ℝ} (hm : IsLocalMin f x)
+    (hf : ∀ᶠ t in 𝓝 x, HasDerivAt f (g t) t) (hg : HasDerivAt g b x) : 0 ≤ b := by
+  by_contra! hb
+  have hx : HasDerivAt f (g x) x := hf.self_of_nhds
+  have hz : g x = 0 := hm.hasDerivAt_eq_zero hx
+  have ht : Tendsto (slope g x) (𝓝[>] x) (𝓝 b) := by
+    apply hg.tendsto_slope.mono_left
+    exact nhdsWithin_mono _ (fun _ hy => ne_of_gt hy)
+  have hnear : ∀ᶠ t in 𝓝[>] x, slope g x t < 0 ∧ HasDerivAt f (g t) t ∧ f x ≤ f t :=
+    (ht.eventually (gt_mem_nhds hb)).and ((hf.and hm).filter_mono nhdsWithin_le_nhds)
+  obtain ⟨y, hxy, hsub⟩ := mem_nhdsGT_iff_exists_Ioc_subset.mp hnear
+  change x < y at hxy
+  have hder (t : ℝ) (h : t ∈ Icc x y) : HasDerivAt f (g t) t := by
+    rcases h.1.eq_or_lt with he|hl
+    · subst t; exact hx
+    · exact (hsub ⟨hl, h.2⟩).2.1
+  obtain ⟨c,hc,he⟩ := exists_hasDerivAt_eq_slope f g hxy
+    (fun t h => (hder t h).continuousAt.continuousWithinAt)
+    (fun t h => hder t ⟨h.1.le,h.2.le⟩)
+  have hs := (hsub (show c ∈ Ioc x y from ⟨hc.1,hc.2.le⟩)).1
+  rw [slope_def_field, hz, sub_zero] at hs
+  have hneg := neg_of_div_neg_left hs (sub_nonneg.mpr hc.1.le)
+  have hy := (hsub (show y ∈ Ioc x y from ⟨hxy,le_rfl⟩)).2.2
+  rw [he] at hneg
+  exact (not_lt_of_ge (div_nonneg (sub_nonneg.mpr hy) (sub_nonneg.mpr hxy.le))) hneg
 
-namespace OMA.P_mo_403293
+/-- At a minimum at the right endpoint, the slope from the left is nonpositive. -/
+theorem firstLeft {f : ℝ → ℝ} {a x b : ℝ} (ha : a < x)
+    (hm : ∀ t ∈ Set.Icc a x, f x ≤ f t) (hf : HasDerivAt f b x) : b ≤ 0 := by
+  have ht : Tendsto (slope f x) (𝓝[<] x) (𝓝 b) := by
+    apply hf.tendsto_slope.mono_left
+    exact nhdsWithin_mono _ (fun _ hy => ne_of_lt hy)
+  apply le_of_tendsto ht
+  filter_upwards [Ico_mem_nhdsLT ha] with t ht'
+  rw [slope_def_field]
+  exact div_nonpos_of_nonneg_of_nonpos (sub_nonneg.mpr (hm t ⟨ht'.1,ht'.2.le⟩))
+    (sub_nonpos.mpr ht'.2.le)
 
-lemma second_nonneg {f : ℝ → ℝ} {x : ℝ} (hm : IsLocalMin f x)
-    (hd : Differentiable ℝ f) : 0 ≤ deriv (deriv f) x := by
-  by_contra! hn
-  have hs := deriv_neg_right_of_sign_deriv
-    (f := f) (x₀ := x) (nhdsWithin_le_nhds
-      (eventually_nhdsWithin_sign_eq_of_deriv_neg hn hm.deriv_eq_zero))
-  obtain ⟨s, hsN, hsub⟩ := mem_nhdsWithin_iff_exists_mem_nhds_inter.mp hs
-  obtain ⟨δ, hδ, hball⟩ := Metric.mem_nhds_iff.mp
-    (inter_mem hsN (show {y | f x ≤ f y} ∈ 𝓝 x from hm))
-  let y := x + δ / 2
-  have hxy : x < y := by dsimp [y]; linarith
-  have hnear : ∀ z ∈ Icc x y, z ∈ s ∩ {z | f x ≤ f z} := by
-    intro z hz
-    apply hball
-    rw [Metric.mem_ball, Real.dist_eq, abs_of_nonneg (sub_nonneg.mpr hz.1)]
-    dsimp [y] at hz
-    linarith [hz.2]
-  obtain ⟨z, hz, heq⟩ := exists_deriv_eq_slope f hxy hd.continuous.continuousOn
-    hd.differentiableOn
-  have hzneg := hsub ⟨(hnear z ⟨hz.1.le, hz.2.le⟩).1, hz.1⟩
-  have hynonneg : 0 ≤ (f y - f x) / (y - x) :=
-    div_nonneg (sub_nonneg.mpr (hnear y ⟨hxy.le, le_rfl⟩).2) (sub_nonneg.mpr hxy.le)
-  exact (not_lt_of_ge (heq ▸ hynonneg)) hzneg
+open Real OMA.S_mo_403293
 
-end OMA.P_mo_403293
-
-open OMA.P_mo_403293
+private theorem driftSign (γ r ψ δ q : ℝ) (hg : 0 < γ) (hr : 1/2 < r) (hd : 0 < δ)
+    (ha : π-1 < ψ) (hb : ψ < π+1) (hq : q + 2*δ*(ψ-π) = 0) :
+    0 ≤ γ/r * sin ψ * q := by
+  have hr0 : 0 < r := by linarith
+  rw [mul_assoc]
+  apply mul_nonneg (div_nonneg hg.le hr0.le)
+  rcases le_total ψ π with hl|hl
+  · exact mul_nonneg (sin_nonneg_of_nonneg_of_le_pi (by linarith [pi_gt_three]) hl)
+      (by nlinarith)
+  · have hs : sin ψ ≤ 0 := by
+      rw [show ψ = ψ - π + π by ring, sin_add_pi]
+      exact neg_nonpos.mpr (sin_nonneg_of_nonneg_of_le_pi (by linarith) (by linarith [pi_gt_three]))
+    exact mul_nonneg_of_nonpos_of_nonpos hs (by nlinarith)
 
 set_option maxHeartbeats 800000 in
+/-- The lower bound at angle π depends only on the sign of the drift. -/
+theorem barrier {ε γ δ : ℝ} {T : ℝ → ℝ → ℝ} (hb : 0 ≤ ε) (hg : 0 < γ)
+    (he : MO403293Solution γ ε T) (hd : 0 < δ) (hd' : δ*(1+2*ε) < 1)
+    (b : ℝ) (h₁ : 1/2 < b) (h₂ : b < 1) :
+    δ*(b-1/2) ≤ T b π := by
+  by_contra! h
+  let F (p : ℝ × ℝ) := T p.1 p.2 + δ*(p.2-π)^2 - δ*p.1
+  let K := Icc (1/2:ℝ) b ×ˢ Icc (π-1) (π+1)
+  have hk : IsCompact K := isCompact_Icc.prod isCompact_Icc
+  have hf : ContinuousOn F K := by
+    have hc : ContinuousOn (Function.uncurry T) K := by
+      apply he.1.mono
+      intro p hp
+      exact ⟨⟨lt_of_lt_of_le (by norm_num : (0:ℝ)<1/2) hp.1.1,
+        hp.1.2.trans h₂.le⟩,mem_univ _⟩
+    exact (hc.add (by fun_prop : ContinuousOn (fun p : ℝ × ℝ => δ*(p.2-π)^2) K)).sub
+      (by fun_prop : ContinuousOn (fun p : ℝ × ℝ => δ*p.1) K)
+  have hw : (b,π) ∈ K := ⟨⟨h₁.le,le_rfl⟩,by constructor <;> linarith⟩
+  obtain ⟨⟨r,ψ⟩,⟨⟨hr,hrb⟩,⟨hψ,hψ'⟩⟩,hm⟩ := hk.exists_isMinOn ⟨_,hw⟩ hf
+  change 1/2 ≤ r at hr
+  change r ≤ b at hrb
+  change π-1 ≤ ψ at hψ
+  change ψ ≤ π+1 at hψ'
+  have hri : r ∈ Ioo (0:ℝ) 1 := ⟨by linarith,by linarith⟩
+  have ht := he.2.1 r ⟨hri.1.le,hri.2.le⟩ ψ
+  have hl : T r ψ + δ*(ψ-π)^2 - δ*r < -(δ/2) := by
+    have hv : F (r,ψ) ≤ F (b,π) := hm hw
+    simp [F] at hv
+    linarith
+  have hr' : 1/2 < r := by
+    by_contra! hn'
+    nlinarith [mul_nonneg hd.le (sq_nonneg (ψ-π))]
+  have ha : π-1 < ψ := by
+    apply lt_of_le_of_ne hψ
+    intro e
+    rw [←e] at hl ht
+    nlinarith [mul_pos hd (sub_pos.mpr hri.2)]
+  have hz : ψ < π+1 := by
+    apply lt_of_le_of_ne hψ'
+    intro e
+    rw [e] at hl ht
+    nlinarith [mul_pos hd (sub_pos.mpr hri.2)]
+  obtain ⟨htr,htψ,htψψ,eq⟩ := he.2.2.2.2 r hri ψ
+  have hrad : deriv (fun t => T t ψ) r - δ ≤ 0 := by
+    apply firstLeft (f:=fun t => F (t,ψ)) hr'
+    · intro t hmem
+      exact hm ⟨⟨hmem.1,hmem.2.trans hrb⟩,hψ,hψ'⟩
+    · simpa using! (htr.hasDerivAt.add_const (δ*(ψ-π)^2)).sub ((hasDerivAt_id' r).const_mul δ)
+  have hmin : IsLocalMin (fun t => F (r,t)) ψ := by
+    have hmi : IsMinOn (fun t => F (r,t)) (Icc (π-1) (π+1)) ψ :=
+      fun _ hmem => hm ⟨⟨hr,hrb⟩,hmem⟩
+    exact hmi.isLocalMin (Icc_mem_nhds ha hz)
+  have hdψ (t : ℝ) : HasDerivAt (fun y => F (r,y)) (deriv (T r) t + 2*δ*(t-π)) t := by
+    apply ((((he.2.2.2.2 r hri t).2.1.hasDerivAt).add
+      ((((hasDerivAt_id' t).sub_const π).pow 2).const_mul δ)).sub_const (δ*r)).congr_deriv
+    ring
+  have hq := hmin.hasDerivAt_eq_zero (hdψ ψ)
+  have hb' : -2*ε*δ ≤ ε * deriv (deriv (T r)) ψ := by
+    rcases hb.eq_or_lt with hε | hε
+    · simp [← hε]
+    have hq' : 0 ≤ deriv (deriv (T r)) ψ + 2*δ := by
+      apply secondAtMin (g:=fun y => deriv (T r) y + 2*δ*(y-π)) hmin
+        (Eventually.of_forall hdψ)
+      simpa using! (htψψ hε).hasDerivAt.add (((hasDerivAt_id' ψ).sub_const π).const_mul (2*δ))
+    nlinarith only [mul_nonneg hb hq']
+  have hc : cos ψ ≤ 0 := cos_nonpos_of_pi_div_two_le_of_le (by linarith [pi_gt_three])
+    (by linarith [pi_gt_three])
+  have ha' : -δ ≤ cos ψ * deriv (fun t => T t ψ) r := by
+    nlinarith [neg_one_le_cos ψ, mul_nonneg_of_nonpos_of_nonpos hc hrad]
+  linarith only [eq, ha', hb', hd', driftSign γ r ψ δ _ hg hr' hd ha hz hq]
+
+end OMA.Dirichlet403293
+
+open Real OMA.Dirichlet403293
+
 theorem OMA.solution : type_of% @OMA.S_mo_403293.main := by
-  intro γ hγ ε hε hu
-  obtain ⟨u, hc, hn, _, hbdy, hdiff⟩ := hu
-  let a : ℝ := 1 / (16 * (1 + γ + ε))
-  have ha₀ : 0 < a := by dsimp [a]; positivity
-  have ha₈ : a ≤ 1 / 8 := by
-    dsimp [a]
-    apply (div_le_iff₀ (by positivity)).2
-    nlinarith
-  have haeq : a * (16 * (1 + γ + ε)) = 1 :=
-    div_mul_cancel₀ _ (by positivity)
-  have hcπ : ContinuousWithinAt (fun r => u r π + (1 - r) / 4) (Ioc 0 1) 1 := by
-    have hpair : Continuous (fun r : ℝ => (r, π)) := continuous_id.prodMk continuous_const
-    exact ((hc.comp hpair.continuousOn (fun r hr => ⟨hr, trivial⟩)).continuousWithinAt
-      (by norm_num)).add (by fun_prop)
-  have hsmall : ∀ᶠ r in 𝓝[<] (1 : ℝ), u r π + (1 - r) / 4 < a / 2 := by
-    have hs : Ioc (0 : ℝ) 1 ∈ 𝓝[<] (1 : ℝ) := by
-      filter_upwards [nhdsWithin_le_nhds (Ioi_mem_nhds (show (0 : ℝ) < 1 by norm_num)),
-        self_mem_nhdsWithin] with r hr hr'
-      exact ⟨hr, le_of_lt hr'⟩
-    have hval : u 1 π + (1 - 1) / 4 < a / 2 := by rw [hbdy]; linarith
-    exact (hcπ.mono_left (le_inf nhdsWithin_le_nhds
-      (le_principal_iff.mpr hs))).eventually (eventually_lt_nhds hval)
-  obtain ⟨b, hbl, hbu, hbs⟩ : ∃ b : ℝ, 1 / 2 < b ∧ b < 1 ∧
-      u b π + (1 - b) / 4 < a / 2 := by
-    apply Filter.Eventually.exists (f := 𝓝[<] (1 : ℝ))
-    filter_upwards [nhdsWithin_le_nhds (Ioi_mem_nhds (show (1 / 2 : ℝ) < 1 by norm_num)),
-      self_mem_nhdsWithin, hsmall] with r h₁ h₂ h₃
-    exact ⟨h₁, h₂, h₃⟩
-  let d := 1 - (1 - b) / 4
-  let c := a * ((1 - b) / 4)
-  have hbd : b < d := by dsimp [d]; linarith
-  have hd₁ : d < 1 := by dsimp [d]; linarith
-  have hc₀ : 0 < c := by dsimp [c]; positivity
-  let K := Icc (1 / 2) d ×ˢ Icc (π - 1) (π + 1)
-  let F := fun p : ℝ × ℝ => u p.1 p.2 + a * (p.2 - π)^2 +
-    (1 - p.1) / 4 + c / (1 - p.1)
-  have hbK : (b, π) ∈ K := ⟨⟨hbl.le, hbd.le⟩, by constructor <;> linarith⟩
-  have hFK : ContinuousOn F K := by
-    have hbase := hc.mono (show K ⊆ Ioc 0 1 ×ˢ univ from fun p hp =>
-      ⟨⟨by linarith [hp.1.1], (hp.1.2.trans hd₁.le)⟩, trivial⟩)
-    exact (hbase.add (by fun_prop) |>.add (by fun_prop)).add
-      (continuousOn_const.div (by fun_prop) (fun p hp =>
-        sub_ne_zero.mpr (ne_of_gt (hp.1.2.trans_lt hd₁))))
-  obtain ⟨⟨r, ψ⟩, hK, hm⟩ := (isCompact_Icc.prod isCompact_Icc).exists_isMinOn ⟨_, hbK⟩ hFK
-  have hbF : F (b, π) < a := by
-    have hq : c / (1 - b) = a / 4 := by
-      dsimp [c]
-      rw [show a * ((1 - b) / 4) = (a / 4) * (1 - b) by ring]
-      exact mul_div_cancel_right₀ _ (sub_ne_zero.mpr hbu.ne')
-    dsimp [F]
-    rw [hq, sub_self, zero_pow (by decide : 2 ≠ 0), mul_zero, add_zero]
-    linarith
-  have hmF := (hm hbK).trans_lt hbF
-  obtain ⟨hr, hψ⟩ := hK
-  have hr₁ := hr.2.trans_lt hd₁
-  have hnu := hn r ⟨by linarith [hr.1], hr₁.le⟩ ψ
-  have hp₀ : 0 ≤ c / (1 - r) := by positivity
-  have haψ : 0 ≤ a * (ψ - π)^2 := by positivity
-  change u r ψ + a * (ψ - π)^2 + (1 - r) / 4 + c / (1 - r) < a at hmF
-  have hrl : 1 / 2 < r := by linarith [hr.1]
-  have hru : r < d := by
-    by_contra! h
-    have he : r = d := hr.2.antisymm h
-    have hq : c / (1 - r) = a := by
-      rw [he]
-      dsimp [c, d]
-      have he' : 1 - (1 - (1 - b) / 4) = (1 - b) / 4 := by ring
-      rw [he']
-      exact mul_div_cancel_right₀ _ (by positivity)
-    rw [hq] at hmF
-    linarith
-  have hψl : π - 1 < ψ := by
-    by_contra! h
-    have he : ψ - π = -1 := by linarith [hψ.1]
-    rw [he] at hmF
-    linarith
-  have hψu : ψ < π + 1 := by
-    by_contra! h
-    have he : ψ - π = 1 := by linarith [hψ.2]
-    rw [he] at hmF
-    linarith
-  have hrr : r ∈ Ioo (0 : ℝ) 1 := ⟨by linarith, hr₁⟩
-  obtain ⟨hdr, hdψ, hd₂, heq⟩ := hdiff r hrr ψ
-  let f := fun s => u s ψ + a * (ψ - π)^2 + (1 - s) / 4 + c / (1 - s)
-  have hfr : IsMinOn f (Icc (1 / 2) d) r := by
-    intro s hs
-    exact hm (show (s, ψ) ∈ K from ⟨hs, hψ⟩)
-  have hmr := hfr.isLocalMin (mem_of_superset (Ioo_mem_nhds hrl hru) Ioo_subset_Icc_self)
-  let g := fun t => u r t + a * (t - π)^2
-  have hgψ : IsMinOn g (Icc (π - 1) (π + 1)) ψ := by
-    intro t ht
-    have h : F (r, ψ) ≤ F (r, t) := hm (show (r, t) ∈ K from ⟨hr, ht⟩)
-    change g ψ + (1 - r) / 4 + c / (1 - r) ≤
-      g t + (1 - r) / 4 + c / (1 - r) at h
-    exact le_of_add_le_add_right (le_of_add_le_add_right h)
-  have hmg := hgψ.isLocalMin (mem_of_superset (Ioo_mem_nhds hψl hψu) Ioo_subset_Icc_self)
-  have hsub := (hasDerivAt_id r).const_sub (1 : ℝ)
-  have hrad := ((hdr.hasDerivAt.add_const (a * (ψ - π)^2)).add
-    (hsub.div_const 4)).add ((hsub.inv (sub_ne_zero.mpr hr₁.ne')).const_mul c)
-  have hrzero := hmr.hasDerivAt_eq_zero hrad
-  have hrbound : deriv (fun s => u s ψ) r ≤ 1 / 4 := by
-    change _ + (-1) / 4 + c * (-(-1) / (1 - r)^2) = 0 at hrzero
-    have hp : 0 ≤ c * (-(-1) / (1 - r)^2) := by positivity
-    linarith
-  have hdg (t : ℝ) : HasDerivAt g (deriv (u r) t + a * (2 * (t - π))) t := by
-    have hpow : HasDerivAt (fun x => (x - π)^2) (2 * (t - π)^(2 - 1) * 1) t :=
-      ((hasDerivAt_id t).sub_const π).pow 2
-    have hder := (hdiff r hrr t).2.1.hasDerivAt.add (hpow.const_mul a)
-    simp only [show (2 : ℕ) - 1 = 1 by decide, pow_one, mul_one] at hder
-    exact hder
-  have hgzero := hmg.hasDerivAt_eq_zero (hdg ψ)
-  have hsecond : ε * deriv (deriv (u r)) ψ ≥ -(2 * a * ε) := by
-    rcases hε.eq_or_lt with h | h
-    · simp [← h]
-    have hfun : deriv g = fun t => deriv (u r) t + a * (2 * (t - π)) :=
-      funext fun t => (hdg t).deriv
-    have hgg : HasDerivAt (fun t => deriv (u r) t + a * (2 * (t - π)))
-        (deriv (deriv (u r)) ψ + a * (2 * 1)) ψ :=
-      (hd₂ h).hasDerivAt.add
-        ((((hasDerivAt_id ψ).sub_const π).const_mul 2).const_mul a)
-    have hh := second_nonneg hmg (fun t => (hdg t).differentiableAt)
-    rw [hfun, hgg.deriv] at hh
-    nlinarith only [mul_nonneg h.le hh]
-  have hcos := cos_nonpos_of_pi_div_two_le_of_le (x := ψ)
-    (by linarith [pi_gt_three]) (by linarith [pi_gt_three])
-  have hcosr : -(1 / 4) ≤ cos ψ * deriv (fun s => u s ψ) r := by
-    nlinarith only [neg_one_le_cos ψ, mul_nonneg (neg_nonneg.mpr hcos) (sub_nonneg.mpr hrbound)]
-  have hγr₀ : 0 ≤ γ / r := by positivity
-  have hγr : γ / r ≤ 2 * γ := by
-    apply (div_le_iff₀ hrr.1).2
-    nlinarith only [mul_nonneg hγ.le (sub_nonneg.mpr hrl.le)]
-  have ht : |deriv (u r) ψ| ≤ 2 * a := by
-    rw [abs_le]
-    constructor <;> nlinarith only [hgzero, mul_nonneg ha₀.le (show 0 ≤ 1 + (ψ - π) by linarith),
-      mul_nonneg ha₀.le (show 0 ≤ 1 - (ψ - π) by linarith)]
-  have hst : |sin ψ * deriv (u r) ψ| ≤ 2 * a := by
-    rw [abs_mul]
-    simpa using mul_le_mul (abs_sin_le_one ψ) ht (abs_nonneg _) zero_le_one
-  have hterm : -(4 * γ * a) ≤ γ / r * sin ψ * deriv (u r) ψ := by
-    rw [mul_assoc]
-    nlinarith only [mul_nonneg hγr₀ (show 0 ≤ sin ψ * deriv (u r) ψ + 2 * a by
-      linarith only [(abs_le.mp hst).1]), mul_nonneg ha₀.le (sub_nonneg.mpr hγr)]
-  nlinarith only [heq, hcosr, hterm, hsecond, haeq, ha₀, mul_nonneg ha₀.le hε]
+  rintro γ hg ε hε ⟨u, hu⟩
+  let δ := 1 / (2 * (1+2*ε))
+  have hd : 0 < δ := by unfold δ; positivity
+  have he : δ * (1+2*ε) = 1/2 := by unfold δ; field_simp
+  have ht : Tendsto (fun b : ℝ => δ*(b-1/2)) (𝓝[<] (1:ℝ)) (𝓝 (δ*(1-1/2))) :=
+    (continuous_const.mul (continuous_id.sub continuous_const)).continuousWithinAt
+  have hc : ContinuousWithinAt (fun r => u r π) (Ioc 0 1) 1 := by
+    have hp : Continuous (fun r : ℝ => (r, π)) := continuous_id.prodMk continuous_const
+    exact (hu.1.comp hp.continuousOn (fun r hr => ⟨hr, trivial⟩)).continuousWithinAt (by norm_num)
+  have hi : Ioc (0:ℝ) 1 ∈ 𝓝[<] (1:ℝ) :=
+    mem_of_superset (Ioo_mem_nhdsLT (by norm_num : (0:ℝ) < 1)) Ioo_subset_Ioc_self
+  have hlow := le_of_tendsto_of_tendsto ht
+    (hc.mono_left (le_inf nhdsWithin_le_nhds (le_principal_iff.mpr hi))) (by
+      filter_upwards [Ioo_mem_nhdsLT (show (1/2:ℝ) < 1 by norm_num)] with b hb
+      exact barrier hε hg hu hd (by linarith) b hb.1 hb.2)
+  change δ*(1-1/2) ≤ u 1 π at hlow
+  linarith [hu.2.2.2.1 π]
