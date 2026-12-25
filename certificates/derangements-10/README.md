@@ -51,3 +51,5 @@ First handle large stabilizers, then use blocks of nine free row orbits. Reserve
 For any n ≥ 5, **if a partition exists, relabeling by a transposition produces a different one**. More generally a nonidentity symmetry of a partition must move at least half the letters. Suppose it moves k < n/2. Extend its action on the moved letters by a single cycle on all the fixed letters. This gives a commuting derangement, hence the unique block containing it must be invariant under the symmetry. Fix a letter x outside the support. Exactly n−k−1 rows send x to another fixed letter. Each of these rows is fixed under conjugation by uniqueness at that ordered pair. Each therefore preserves the moved set. At a moved letter there are only k−1 possible off-diagonal images in that set, contradicting n−k−1 > k−1.
 
 This proves the multiplicity implication for labeled partitions, with no claim about enumeration up to isomorphism.
+
+[Symmetry proofs and Lean replay](GROUPS.md) give the general support bound and its consequence for multiplicity, plus a separate paper argument for a single cycle type.
